@@ -12,11 +12,16 @@ La descarga queda manual (ARCA pide clave fiscal y aceptar la DJ de la Ley 25.32
     variables   fechas nuevas: el corte (foto actual, sin target) y corte-6 (primera con desempeño completo)
     monitoreo   PSI de cada variable de las fechas nuevas contra la última fecha que ya existía
     subir       S3 (deudores, fuentes, base, variables) y registro en _control/
+    puntuar     score crediticio del corte con cada versión publicada de cendeu-score (repo en CENDEU_SCORE_REPO)
     resumen     reportes/actualizaciones/AAAAMM.md
 
 Cada paso deja su resultado en ``<datos>/_actualizaciones/AAAAMM/estado.json``; una corrida cortada retoma
 desde el primer paso sin terminar. Todo lo nuevo se arma primero en esa carpeta y se mueve a su lugar sólo
 después de los controles.
+
+``puntuar`` no frena el corte: si una versión falla, o si no está CENDEU_SCORE_REPO, lo deja dicho en el estado y en
+el resumen y queda pendiente para la próxima corrida del mismo corte. La salida por CUIT del score vive en cendeu-score
+y acá no se lee: sólo se guardan códigos de salida, tiempos y rutas de los logs (``puntuar_<version>.log``).
 """
 from __future__ import annotations
 
@@ -25,6 +30,7 @@ import datetime as dt
 import io
 import json
 import math
+import os
 import shutil
 import subprocess
 import time
@@ -36,8 +42,9 @@ from . import catalogo as cat_mod
 from . import paquete, pipeline, s3, v2
 from .pipeline import periodo_mas
 
-PASOS = ["convertir", "ipc", "controles", "promover", "base", "variables", "monitoreo", "subir", "resumen"]
+PASOS = ["convertir", "ipc", "controles", "promover", "base", "variables", "monitoreo", "subir", "puntuar", "resumen"]
 DESEMPENO = 6
+YA_PUBLICADO = 3   # código de salida de puntuar.py (cendeu-score): el período ya estaba publicado, no hizo nada
 
 # Umbrales de los controles (proporción de cambio)
 TOL_SOLAPADO_ALERTA, TOL_SOLAPADO_ERROR = 0.01, 0.10   # meses que ya estaban en el corte anterior
@@ -180,6 +187,11 @@ class Estado:
 
     def guardar(self, paso: str, **info) -> None:
         self.datos["pasos"][paso] = {**info, "fin": _ahora()}
+        self.ruta.write_text(json.dumps(self.datos, indent=2, ensure_ascii=False, default=str))
+
+    def guardar_pendiente(self, paso: str, **info) -> None:
+        """Deja el resultado sin marcar el paso como hecho: la próxima corrida lo reintenta."""
+        self.datos["pasos"][paso] = {**info, "intento": _ahora()}
         self.ruta.write_text(json.dumps(self.datos, indent=2, ensure_ascii=False, default=str))
 
     def info(self, paso: str) -> dict:
@@ -378,6 +390,50 @@ def registrar(nombre: str, filas: list[dict], perfil: str = "fmargara", simular:
                    input=buf.getvalue(), text=True, check=True)
 
 
+# --------------------------------------------------------------------------- score
+def puntuar(corte: int, trabajo: Path) -> dict:
+    """Publica el score del corte con cada versión de cendeu-score, de a una (cada batch pide ~11 GB) y con el venv de
+    ese repo. Nunca pasa ``--repuntuar``: volver a publicar un período es una decisión explícita.
+
+    Devuelve ``{"salteado": motivo}``, ``{"error": motivo}`` si no se pudo leer qué versiones hay, o
+    ``{"versiones": {version: {codigo, segundos, log}}, "fallas": [versiones]}``. No levanta por una falla del score."""
+    ruta = os.environ.get("CENDEU_SCORE_REPO", "").strip()
+    if not ruta:
+        return {"salteado": "CENDEU_SCORE_REPO no está definida"}
+    repo = Path(ruta).expanduser().resolve()
+    if not repo.is_dir():
+        return {"salteado": f"CENDEU_SCORE_REPO no existe: {repo}"}
+    deploy = repo / "mllc-artifacts" / "deploy"
+    try:
+        paquetes_score = json.loads((deploy / "versiones.json").read_text(encoding="utf-8"))["paquetes"]
+        versiones = [p["version"] for p in paquetes_score]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return {"error": f"no se pudo leer versiones.json ({type(e).__name__}: {e})"}
+    if not versiones:
+        return {"error": "versiones.json no tiene paquetes"}
+    res: dict[str, dict] = {}
+    for v in versiones:
+        t0, log = time.time(), trabajo / f"puntuar_{v}.log"
+        with log.open("a", encoding="utf-8") as f:   # se agrega: un reintento no pisa el log de la publicación
+            f.write(f"== {_ahora()}\n")
+            f.flush()
+            try:
+                codigo = subprocess.run([str(repo / ".venv" / "bin" / "python"), str(deploy / "puntuar.py"),
+                                         "--version", v, "--periodo", str(corte)],
+                                        cwd=repo, stdout=f, stderr=subprocess.STDOUT).returncode
+            except OSError as e:   # por ejemplo, falta el venv de cendeu-score
+                f.write(f"no se pudo ejecutar: {e}\n")
+                codigo = None
+        res[v] = {"codigo": codigo, "segundos": round(time.time() - t0), "log": str(log)}
+        print(f"  {v}: {_resultado_score(codigo)} ({res[v]['segundos']} s)", flush=True)
+    return {"versiones": res, "fallas": [v for v, r in res.items() if r["codigo"] not in (0, YA_PUBLICADO)]}
+
+
+def _resultado_score(codigo: int | None) -> str:
+    return {0: "publicado", YA_PUBLICADO: "ya publicado", None: "falla (no se pudo ejecutar)"}.get(
+        codigo, f"falla (código {codigo})")
+
+
 # --------------------------------------------------------------------------- orquestación
 def fechas_a_armar(corte: int, existentes: list[int], recalcular: bool = False) -> tuple[list[int], list[int]]:
     """Fechas de observación que arma un corte: ``(nuevas, todas)``.
@@ -542,6 +598,17 @@ def actualizar(corte: int, entrada: str, datos: str | Path, *, referencias: str 
             subidos = _subir(corte, datos, padron_corte, est, ref, perfil, simular_s3, cheques_corte)
             est.guardar(paso, simulado=simular_s3, **subidos, segundos=round(time.time() - t0))
 
+        elif paso == "puntuar" and correr(paso):
+            r = puntuar(corte, trabajo)
+            est.olvidar_desde("resumen")   # en un reintento el resumen ya estaba escrito: se rehace con este resultado
+            if r.get("salteado"):
+                print(f"  salteado: {r['salteado']}", flush=True)
+            elif r.get("error") or r["fallas"]:
+                print(f"  AVISO: falló el score ({r.get('error') or ', '.join(r['fallas'])}); el corte sigue y el paso "
+                      f"queda pendiente (reintentar con --corte {corte})", flush=True)
+            hecho = "versiones" in r and not r["fallas"]
+            (est.guardar if hecho else est.guardar_pendiente)(paso, **r, segundos=round(time.time() - t0))
+
         elif paso == "resumen" and correr(paso):
             ruta = escribir_resumen(corte, est, Path(reportes))
             est.guardar(paso, archivo=str(ruta))
@@ -609,6 +676,22 @@ def _subir(corte: int, datos: Path, padron_corte: int, est: Estado, ref: Path, p
     return {"archivos": n, "periodos": len(filas_ing), "partes_variables": len(filas_var)}
 
 
+def _resumen_score(corte: int, p: dict) -> list[str]:
+    if p.get("salteado"):
+        return [f"Salteado: {p['salteado']}."]
+    if p.get("error"):
+        return [f"Falla: {p['error']}. El paso queda pendiente."]
+    if not p.get("versiones"):
+        return ["Sin puntuar."]
+    out = ["| Versión | Resultado | Duración |", "|---|---|---|"]
+    out += [f"| {v} | {_resultado_score(r['codigo'])} | {r['segundos'] // 60} min {r['segundos'] % 60} s |"
+            for v, r in p["versiones"].items()]
+    if p["fallas"]:
+        logs = ", ".join(f"`_actualizaciones/{corte}/puntuar_{v}.log`" for v in p["fallas"])
+        out += ["", f"El paso queda pendiente y se reintenta en la próxima corrida del corte. Detalle en {logs}."]
+    return out
+
+
 def escribir_resumen(corte: int, est: Estado, dst_dir: Path) -> Path:
     """Resumen agregado del corte (sin datos personales) en ``reportes/actualizaciones/AAAAMM.md``."""
     i = est.info
@@ -635,6 +718,7 @@ def escribir_resumen(corte: int, est: Estado, dst_dir: Path) -> Path:
             ("Simulado: no se subió nada." if s.get("simulado") else
              f"{s.get('archivos', 0)} archivos subidos ({s.get('periodos', 0)} meses de deudores, "
              f"{s.get('partes_variables', 0)} partes de variables) y registrados en `_control/`.") if s else "Sin subir.", ""]
+    out += ["## Score", "", *_resumen_score(corte, i("puntuar")), ""]
     dst_dir.mkdir(parents=True, exist_ok=True)
     ruta = dst_dir / f"{corte}.md"
     ruta.write_text("\n".join(out), encoding="utf-8")

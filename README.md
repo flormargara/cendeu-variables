@@ -118,7 +118,21 @@ cendeu actualizar --datos ~/cendeu/datos --entrada ~/cendeu/entrada
 | `variables` | Fechas nuevas: el corte (foto actual, sin target) y corte − 6 (primera con desempeño completo; se rehace aunque exista, porque se armó como foto y recién ahora lleva target). `--recalcular` rehace también las anteriores con la historia rectificada |
 | `monitoreo` | PSI de cada variable de las fechas nuevas contra la última fecha que ya existía |
 | `subir` | S3 y registro en `_control/` (`--simular-s3` para ver qué subiría) |
+| `puntuar` | Publica el score crediticio del corte (sólo la foto actual) con cada versión de `cendeu-score`; ver abajo |
 | `resumen` | `reportes/actualizaciones/AAAAMM.md` |
+
+**Score (`puntuar`).** Corre el batch del repo `cendeu-score`, con su propio venv, una vez por cada versión de su `versiones.json`. La ruta del repo sale de la variable de entorno `CENDEU_SCORE_REPO`:
+
+```bash
+export CENDEU_SCORE_REPO=~/projects/cendeu-score
+```
+
+- Sin la variable, o si la ruta no existe, el paso se saltea y queda dicho en el estado y en el resumen.
+- Si una versión falla (por ejemplo, el gate de entradas rechaza el corte), avisa y el corte termina igual. El paso queda pendiente: `cendeu actualizar … --corte AAAAMM` lo reintenta y rehace el resumen. Las versiones ya publicadas no se repiten.
+- Nunca vuelve a publicar un período (`--repuntuar`), tampoco con `--rehacer` o `--recalcular`: eso se decide y se corre a mano en `cendeu-score`.
+- `estado.json` guarda código de salida, segundos y log de cada versión; el log completo queda en `_actualizaciones/AAAAMM/puntuar_<version>.log`. La salida por CUIT vive en `cendeu-score` y acá no se lee ni se copia.
+- Cada versión tarda ~40 minutos y pide hasta ~11 GB de memoria.
+- La revisión programada no ve las variables de la terminal: `cendeu programar` copia `CENDEU_SCORE_REPO` a la tarea al instalarla. Si se define o cambia después, hay que volver a correr `cendeu programar`.
 
 **Revisión programada.** `cendeu programar` instala una tarea de launchd que todos los días a las 9:00 (o al despertar la Mac, si estaba dormida) corre `cendeu revisar`. Si los siete paquetes del corte están en `~/cendeu/entrada`, `cendeu revisar` corre la actualización completa, **incluida la subida a S3**, y avisa con una notificación de macOS al empezar y al terminar. Si llegó sólo una parte o un control frena, avisa una vez. El log queda en `~/cendeu/datos/_actualizaciones/revisar.log`.
 

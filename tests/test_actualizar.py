@@ -1,6 +1,7 @@
 """Tests de cendeu actualizar: detección del corte, controles, PSI, estado y resumen (datos sintéticos)."""
 from __future__ import annotations
 
+import json
 import subprocess
 
 import duckdb
@@ -149,3 +150,94 @@ def test_fechas_a_armar_completa_el_target_de_la_foto():
     # recalcular rehace además todas las existentes
     nuevas, obs = act.fechas_a_armar(202703, existentes, recalcular=True)
     assert nuevas == [202609, 202703] and obs == [202509, 202603, 202609, 202610, 202703]
+
+
+# --------------------------------------------------------------------------- puntuar (cendeu-score falseado)
+@pytest.fixture
+def score(tmp_path, monkeypatch):
+    """Corte con todo hecho hasta ``subir`` y un cendeu-score de mentira: ``correr(codigos)`` corre lo pendiente y
+    devuelve (estado, resumen, llamadas) con puntuar.py saliendo con el código de cada versión."""
+    entrada, datos, repo = tmp_path / "entrada", tmp_path / "datos", tmp_path / "cendeu-score"
+    for n in ["24DSF202610", "202610DEUDORES", "1DSF202610", "202610INFRET", "202610INFRETPA", "20261201PADRON", "20261031CHEQUES"]:
+        (entrada / n).mkdir(parents=True)
+    deploy = repo / "mllc-artifacts" / "deploy"
+    deploy.mkdir(parents=True)
+    (deploy / "versiones.json").write_text(json.dumps({"paquetes": [{"version": "1.0.0"}, {"version": "1.0.1"}]}))
+    trabajo = datos / "_actualizaciones" / str(CORTE)
+    trabajo.mkdir(parents=True)
+    est = act.Estado(trabajo)
+    for p in act.PASOS[:act.PASOS.index("puntuar")]:
+        est.guardar(p)
+    monkeypatch.setenv("CENDEU_SCORE_REPO", str(repo))
+
+    def correr(codigos=None, **kw):
+        llamadas = []
+
+        def run(cmd, cwd, stdout, stderr):
+            llamadas.append((cmd, cwd))
+            stdout.write("salida del batch\n")
+            codigo = codigos[cmd[cmd.index("--version") + 1]]
+            if isinstance(codigo, Exception):
+                raise codigo
+            return subprocess.CompletedProcess(cmd, codigo)
+
+        monkeypatch.setattr(act.subprocess, "run", run)
+        act.actualizar(CORTE, str(entrada), datos, reportes=tmp_path / "rep", **kw)
+        return act.Estado(trabajo), (tmp_path / "rep" / f"{CORTE}.md").read_text(), llamadas
+
+    correr.repo, correr.trabajo = repo.resolve(), trabajo
+    return correr
+
+
+@pytest.mark.parametrize("ruta", [None, "/no/existe/cendeu-score"])
+def test_puntuar_se_saltea_sin_repo(score, monkeypatch, ruta):
+    if ruta is None:
+        monkeypatch.delenv("CENDEU_SCORE_REPO")
+    else:
+        monkeypatch.setenv("CENDEU_SCORE_REPO", ruta)
+    est, resumen, llamadas = score()
+    assert llamadas == [] and "CENDEU_SCORE_REPO" in est.info("puntuar")["salteado"]
+    assert est.hecho("resumen") and "Salteado: CENDEU_SCORE_REPO" in resumen
+    assert not est.hecho("puntuar")   # si después se define la variable, la próxima corrida puntúa
+
+
+def test_puntuar_llama_una_vez_por_version(score):
+    est, resumen, llamadas = score({"1.0.0": 0, "1.0.1": 0})
+    py, script = score.repo / ".venv/bin/python", score.repo / "mllc-artifacts/deploy/puntuar.py"
+    assert llamadas == [([str(py), str(script), "--version", v, "--periodo", str(CORTE)], score.repo)
+                        for v in ("1.0.0", "1.0.1")]
+    assert est.hecho("puntuar") and est.hecho("resumen")
+    r = est.info("puntuar")["versiones"]["1.0.0"]
+    assert set(r) == {"codigo", "segundos", "log"} and r["codigo"] == 0
+    assert r["log"] == str(score.trabajo / "puntuar_1.0.0.log")
+    assert "salida del batch" in (score.trabajo / "puntuar_1.0.0.log").read_text()
+    assert "| 1.0.0 | publicado | 0 min 0 s |" in resumen and "salida del batch" not in resumen
+    assert score({})[2] == []         # ya hecho: otra corrida no vuelve a llamar
+
+
+def test_puntuar_ya_publicado_es_hecho(score):
+    est, resumen, _ = score({"1.0.0": 3, "1.0.1": 3})
+    assert est.hecho("puntuar") and est.info("puntuar")["fallas"] == []
+    assert "| 1.0.0 | ya publicado |" in resumen
+
+
+def test_puntuar_falla_no_frena_y_se_reintenta(score, capsys):
+    est, resumen, llamadas = score({"1.0.0": 1, "1.0.1": 0})
+    assert len(llamadas) == 2         # la falla de una versión no impide las otras
+    assert not est.hecho("puntuar") and est.hecho("resumen")
+    assert est.info("puntuar")["versiones"]["1.0.0"]["codigo"] == 1 and est.info("puntuar")["fallas"] == ["1.0.0"]
+    assert "AVISO: falló el score (1.0.0)" in capsys.readouterr().out
+    assert "| 1.0.0 | falla (código 1) |" in resumen and "| 1.0.1 | publicado |" in resumen
+    # la próxima corrida reintenta y rehace el resumen, que ya estaba escrito
+    est, resumen, llamadas = score({"1.0.0": 0, "1.0.1": 3})
+    assert len(llamadas) == 2 and est.hecho("puntuar") and est.hecho("resumen")
+    assert "| 1.0.0 | publicado |" in resumen and "| 1.0.1 | ya publicado |" in resumen and "falla" not in resumen
+    assert (score.trabajo / "puntuar_1.0.0.log").read_text().count("salida del batch") == 2
+
+
+def test_puntuar_sin_venv_o_sin_versiones_no_frena(score):
+    est, resumen, _ = score({"1.0.0": FileNotFoundError("python"), "1.0.1": 0})
+    assert not est.hecho("puntuar") and est.hecho("resumen") and "no se pudo ejecutar" in resumen
+    (score.repo / "mllc-artifacts/deploy/versiones.json").write_text("{")
+    est, resumen, llamadas = score({})
+    assert llamadas == [] and not est.hecho("puntuar") and est.hecho("resumen") and "Falla: no se pudo leer" in resumen

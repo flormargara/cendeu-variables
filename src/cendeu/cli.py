@@ -87,9 +87,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--datos", required=True, help="carpeta de datos (deudores_24m, deudores_mensual, …, v2/base, v2/variables)")
     p.add_argument("--corte", type=int, help="AAAAMM (default: el mes siguiente al último de deudores_24m)")
     p.add_argument("--detectar", action="store_true", help="sólo dice si el corte está completo en la entrada (sale con 1 si falta algo)")
-    p.add_argument("--hasta", choices=["convertir", "ipc", "controles", "promover", "base", "variables", "monitoreo", "subir", "resumen"],
+    p.add_argument("--hasta", choices=["convertir", "ipc", "controles", "promover", "base", "variables", "monitoreo", "subir", "puntuar", "resumen"],
                    help="último paso a correr (p. ej. controles para revisar antes de promover)")
-    p.add_argument("--rehacer", choices=["convertir", "ipc", "controles", "promover", "base", "variables", "monitoreo", "subir", "resumen"],
+    p.add_argument("--rehacer", choices=["convertir", "ipc", "controles", "promover", "base", "variables", "monitoreo", "subir", "puntuar", "resumen"],
                    help="vuelve a correr desde este paso")
     p.add_argument("--recalcular", action="store_true", help="rehace también las variables de las fechas que ya existían")
     p.add_argument("--forzar", action="store_true", help="sigue aunque algún control dé error")

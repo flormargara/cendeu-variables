@@ -121,6 +121,9 @@ def revisar(datos: str | Path = DATOS, entrada: str = ENTRADA, *, aviso=notifica
         sim = " (S3 simulado)" if estado["pasos"].get("subir", {}).get("simulado") else ""
         texto = f"Corte {corte} actualizado{sim}: {psi}, {len(mon.get('alertas', []))} variables con PSI alto. " \
                 f"Resumen en reportes/actualizaciones/{corte}.md"
+        score = estado["pasos"].get("puntuar", {})
+        if score.get("error") or score.get("fallas"):
+            texto += f". Falló el score: reintentar con cendeu actualizar --corte {corte}"
         reg.escribir(texto)
         aviso("CENDEU", texto)
         return "actualizado"
@@ -146,6 +149,8 @@ def plist(repo: Path, datos: str, entrada: str, hora: int, minuto: int, memoria:
     log = Path(datos).expanduser() / "_actualizaciones" / "launchd.log"
     path = ":".join(dict.fromkeys(p for p in [str(Path(sys.executable).parent), "/opt/homebrew/bin", "/usr/local/bin",
                                               "/usr/bin", "/bin", "/usr/sbin", "/sbin"]))
+    # launchd no hereda el entorno de la terminal: la ruta de cendeu-score (paso puntuar) se copia al instalar
+    score = os.environ.get("CENDEU_SCORE_REPO", "").strip()
     return {
         "Label": ETIQUETA,
         "ProgramArguments": ["/usr/bin/caffeinate", "-i", str(cendeu), "--memoria", memoria, "revisar",
@@ -154,7 +159,8 @@ def plist(repo: Path, datos: str, entrada: str, hora: int, minuto: int, memoria:
         "WorkingDirectory": str(repo),   # catalogo/ y referencias/ se leen relativos al repo
         "StartCalendarInterval": {"Hour": hora, "Minute": minuto},
         "StandardOutPath": str(log), "StandardErrorPath": str(log),
-        "EnvironmentVariables": {"PATH": path, "HOME": str(Path.home())},
+        "EnvironmentVariables": {"PATH": path, "HOME": str(Path.home()),
+                                 **({"CENDEU_SCORE_REPO": str(Path(score).expanduser().resolve())} if score else {})},
         "ProcessType": "Background",
     }
 
