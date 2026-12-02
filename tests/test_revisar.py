@@ -53,6 +53,14 @@ def test_completo_corre_y_avisa(entorno):
     assert not (datos / "_actualizaciones" / "revisar.lock").exists()
 
 
+def test_avisa_si_fallo_el_score(entorno):
+    datos, entrada, avisos, aviso = entorno
+    _paquetes(entrada)
+    estado = {"pasos": {"puntuar": {"versiones": {}, "fallas": ["1.0.0"]}}}
+    assert rev.revisar(datos, str(entrada), aviso=aviso, correr=lambda *a, **k: estado) == "actualizado"
+    assert "Falló el score" in avisos[-1] and "--corte 202610" in avisos[-1]
+
+
 def test_controles_con_error_no_repite_aviso(entorno):
     datos, entrada, avisos, aviso = entorno
     _paquetes(entrada)
@@ -107,3 +115,11 @@ def test_plist(tmp_path):
     assert args[:2] == ["/usr/bin/caffeinate", "-i"] and args[2].endswith("cendeu") and "revisar" in args
     assert "~" not in " ".join(args)   # rutas absolutas para launchd
     assert pl["WorkingDirectory"] == str(tmp_path) and "/opt/homebrew/bin" in pl["EnvironmentVariables"]["PATH"]
+
+
+def test_plist_copia_la_ruta_de_cendeu_score(tmp_path, monkeypatch):
+    monkeypatch.delenv("CENDEU_SCORE_REPO", raising=False)
+    args = (tmp_path, "~/cendeu/datos", "~/cendeu/entrada", 9, 30, "10GB")
+    assert "CENDEU_SCORE_REPO" not in rev.plist(*args)["EnvironmentVariables"]
+    monkeypatch.setenv("CENDEU_SCORE_REPO", str(tmp_path))
+    assert rev.plist(*args)["EnvironmentVariables"]["CENDEU_SCORE_REPO"] == str(tmp_path.resolve())
