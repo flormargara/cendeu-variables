@@ -123,9 +123,9 @@ Sentido esperado: relación con el riesgo (`+` = más valor, más riesgo). Se pl
 
 ## Variables recomendadas
 
-34 variables marcadas como punto de partida para un modelo (columna **Rec.**): uso `modelo`, IV ≥ 0,1, PSI máximo < 0,1 y representante de su grupo de correlación (|Spearman| ≥ 0,8, la de mayor IV representa al grupo). Es una recomendación, no un recorte: todas las variables del catálogo se siguen calculando, y la elección final depende del modelo que las use (segmento, objetivo). Detalle y motivo de las no recomendadas en [`catalogo/seleccion.csv`](../catalogo/seleccion.csv); métricas en el [informe de poder](../reportes/poder_v2/).
+35 variables marcadas como punto de partida para un modelo (columna **Rec.**): uso `modelo`, IV ≥ 0,1, PSI máximo < 0,1 y representante de su grupo de correlación (|Spearman| ≥ 0,8, la de mayor IV representa al grupo). Es una recomendación, no un recorte: todas las variables del catálogo se siguen calculando, y la elección final depende del modelo que las use (segmento, objetivo). Detalle y motivo de las no recomendadas en [`catalogo/seleccion.csv`](../catalogo/seleccion.csv); métricas en el [informe de poder](../reportes/poder_v2/).
 
-Como la población mezcla situación 1 y situación 2, muchas variables de magnitud y calidad separan sobre todo esos dos grupos. Por eso la selección se repite dentro de cada segmento, con el mismo criterio y su propio informe de poder ([situación 1](../reportes/poder_v2_sit1/), [situación 2](../reportes/poder_v2_sit2/)): **33** recomendadas en sit1, **18** recomendadas en sit2 (columnas **S1** y **S2**).
+Como la población mezcla situación 1 y situación 2, muchas variables de magnitud y calidad separan sobre todo esos dos grupos. Por eso la selección se repite dentro de cada segmento, con el mismo criterio y su propio informe de poder ([situación 1](../reportes/poder_v2_sit1/), [situación 2](../reportes/poder_v2_sit2/)): **33** recomendadas en sit1, **17** recomendadas en sit2 (columnas **S1** y **S2**).
 
 <a id="b01_magnitud"></a>
 ## B01_MAGNITUD — Cuánto debe y cuánto de eso es irregular
@@ -141,16 +141,16 @@ Como la población mezcla situación 1 y situación 2, muchas variables de magni
 | `CEN_MAX_DEUDA_3M` | Máximo de la deuda total en los últimos 3 meses | MAX(DEUDA) sobre t-2..t | nunca | + | modelo | 0,11 | NO | NO | NO |
 | `CEN_MAX_DEUDA_6M` | Máximo de la deuda total en los últimos 6 meses | MAX(DEUDA) sobre t-5..t | nunca | + | modelo | 0,09 | NO | NO | NO |
 | `CEN_MAX_DEUDA_12M` | Máximo de la deuda total en los últimos 12 meses | MAX(DEUDA) sobre t-11..t | nunca | + | modelo | 0,08 | NO | NO | NO |
-| `CEN_AVG_DEUDA_IRR_3M` | Promedio de la deuda en situación 2 o peor en los últimos 3 meses | AVG(DEUDA_IRR) sobre t-2..t | nunca | + | modelo | 1,44 | NO | SI | NO |
-| `CEN_AVG_DEUDA_IRR_6M` | Promedio de la deuda en situación 2 o peor en los últimos 6 meses | AVG(DEUDA_IRR) sobre t-5..t | nunca | + | modelo | 1,35 | NO | SI | NO |
-| `CEN_AVG_DEUDA_IRR_12M` | Promedio de la deuda en situación 2 o peor en los últimos 12 meses | AVG(DEUDA_IRR) sobre t-11..t | nunca | + | modelo | 1,25 | NO | SI | NO |
+| `CEN_AVG_DEUDA_IRR_3M` | Promedio de la deuda en situación 2 o peor en los últimos 3 meses | AVG(DEUDA_IRR) sobre t-2..t | nunca | + | modelo | 1,44 | NO | NO | NO |
+| `CEN_AVG_DEUDA_IRR_6M` | Promedio de la deuda en situación 2 o peor en los últimos 6 meses | AVG(DEUDA_IRR) sobre t-5..t | nunca | + | modelo | 1,35 | NO | NO | NO |
+| `CEN_AVG_DEUDA_IRR_12M` | Promedio de la deuda en situación 2 o peor en los últimos 12 meses | AVG(DEUDA_IRR) sobre t-11..t | nunca | + | modelo | 1,25 | NO | NO | NO |
 | `CEN_MAX_DEUDA_IRR_3M` | Máximo de la deuda en situación 2 o peor en los últimos 3 meses | MAX(DEUDA_IRR) sobre t-2..t | nunca | + | modelo | 1,44 | NO | NO | NO |
 | `CEN_MAX_DEUDA_IRR_6M` | Máximo de la deuda en situación 2 o peor en los últimos 6 meses | MAX(DEUDA_IRR) sobre t-5..t | nunca | + | modelo | 1,35 | NO | NO | NO |
 | `CEN_MAX_DEUDA_IRR_12M` | Máximo de la deuda en situación 2 o peor en los últimos 12 meses | MAX(DEUDA_IRR) sobre t-11..t | nunca | + | modelo | 1,25 | NO | NO | NO |
 | `CEN_PCT_DEUDA_IRR_1M` | Proporción de la deuda actual en situación 2 o peor | DEUDA_IRR_t / DEUDA_t | sin deuda en el mes | + | modelo | 1,53 | NO | NO | NO |
-| `CEN_AVG_PCT_DEUDA_IRR_3M` | Promedio de la proporción de deuda irregular en los últimos 3 meses | AVG(PCT_IRR) sobre t-2..t, ignorando meses sin deuda | sin deuda en toda la ventana | + | modelo | 1,44 | NO | NO | NO |
-| `CEN_AVG_PCT_DEUDA_IRR_6M` | Promedio de la proporción de deuda irregular en los últimos 6 meses | AVG(PCT_IRR) sobre t-5..t, ignorando meses sin deuda | sin deuda en toda la ventana | + | modelo | 1,35 | NO | NO | NO |
-| `CEN_AVG_PCT_DEUDA_IRR_12M` | Promedio de la proporción de deuda irregular en los últimos 12 meses | AVG(PCT_IRR) sobre t-11..t, ignorando meses sin deuda | sin deuda en toda la ventana | + | modelo | 1,26 | NO | NO | NO |
+| `CEN_AVG_PCT_DEUDA_IRR_3M` | Promedio de la proporción de deuda irregular en los últimos 3 meses | AVG(PCT_IRR) sobre t-2..t, ignorando meses sin deuda | sin deuda en toda la ventana | + | modelo | 1,44 | NO | SI | NO |
+| `CEN_AVG_PCT_DEUDA_IRR_6M` | Promedio de la proporción de deuda irregular en los últimos 6 meses | AVG(PCT_IRR) sobre t-5..t, ignorando meses sin deuda | sin deuda en toda la ventana | + | modelo | 1,36 | NO | SI | NO |
+| `CEN_AVG_PCT_DEUDA_IRR_12M` | Promedio de la proporción de deuda irregular en los últimos 12 meses | AVG(PCT_IRR) sobre t-11..t, ignorando meses sin deuda | sin deuda en toda la ventana | + | modelo | 1,26 | NO | SI | NO |
 
 <a id="b02_calidad"></a>
 ## B02_CALIDAD — Qué tan mala es y fue su situación
@@ -174,7 +174,7 @@ Como la población mezcla situación 1 y situación 2, muchas variables de magni
 | `CEN_RCM_SIT2P_12M` | Meses desde la última vez en situación 2 o peor | t - último mes con SIT >= 2 en t-11..t | nunca tuvo situación 2+ en la ventana | - | modelo | 1,74 | SI | NO | NO |
 | `CEN_RCM_SIT3P_12M` | Meses desde la última vez en situación 3 o peor | t - último mes con SIT >= 3 en t-11..t | nunca tuvo situación 3+ en la ventana | - | modelo | 0,10 | NO | NO | NO |
 | `CEN_RCM_PEOR_SIT_12M` | Meses desde el peor momento (máxima situación) de los últimos 12 meses | t - último mes con SIT = MAX(SIT) en t-11..t | nunca | + | modelo | 0,13 | NO | NO | NO |
-| `CEN_FLG_PEOR_MOMENTO_1M` | El mes de observación es el peor de los últimos 12 meses y la situación es 2 o peor | SIT_t = MAX(SIT en t-11..t) AND SIT_t >= 2 | nunca | + | modelo | 1,36 | NO | NO | NO |
+| `CEN_FLG_PEOR_MOMENTO_1M` | El mes de observación es el peor de los últimos 12 meses y la situación es 2 o peor | SIT_t = MAX(SIT en t-11..t) AND SIT_t >= 2 | nunca | + | modelo | 1,36 | SI | NO | NO |
 | `CEN_CNT_ENT_SIT2P_1M` | Entidades en las que tiene situación 2 o peor en el mes | ENT_IRR_t | nunca | + | modelo | 1,53 | NO | NO | SI |
 | `CEN_CNT_ENT_SIT3P_12M` | Entidades distintas en las que tuvo situación 3 o peor en los últimos 12 meses | COUNT DISTINCT entidad con situación >= 3 en t-11..t | nunca | + | modelo | 0,09 | NO | NO | NO |
 | `CEN_FLG_PROC_JUDICIAL_12M` | Alguna deuda informada en proceso judicial o revisión (Ley 25.326) en los últimos 12 meses | MAX(flag IN (1, 2)) en t-11..t | nunca | + | modelo | 0,00 | NO | NO | NO |
@@ -254,7 +254,7 @@ Notas:
 |---|---|---|---|---|---|---|---|---|---|
 | `CEN_RSI_DEUDA_3M` | Deuda total (todas las entidades): RSI de los últimos 3 meses | 100 - 100 / (1 + SUM(subas) / SUM(bajas)) de las diferencias mensuales de DEUDA en t-2..t; 100 si sólo hay subas | sin variaciones en la ventana (serie constante) | + | modelo | 0,19 | NO | NO | NO |
 | `CEN_RSI_DEUDA_6M` | Deuda total (todas las entidades): RSI de los últimos 6 meses | 100 - 100 / (1 + SUM(subas) / SUM(bajas)) de las diferencias mensuales de DEUDA en t-5..t; 100 si sólo hay subas | sin variaciones en la ventana (serie constante) | + | modelo | 0,32 | SI | SI | SI |
-| `CEN_RSI_DEUDA_12M` | Deuda total (todas las entidades): RSI de los últimos 12 meses | 100 - 100 / (1 + SUM(subas) / SUM(bajas)) de las diferencias mensuales de DEUDA en t-11..t; 100 si sólo hay subas | sin variaciones en la ventana (serie constante) | + | modelo | 0,53 | SI | SI | SI |
+| `CEN_RSI_DEUDA_12M` | Deuda total (todas las entidades): RSI de los últimos 12 meses | 100 - 100 / (1 + SUM(subas) / SUM(bajas)) de las diferencias mensuales de DEUDA en t-11..t; 100 si sólo hay subas | sin variaciones en la ventana (serie constante) | + | modelo | 0,53 | SI | SI | NO |
 | `CEN_RSI_DEUDA_IRR_3M` | Deuda en situación 2 o peor: RSI de los últimos 3 meses | 100 - 100 / (1 + SUM(subas) / SUM(bajas)) de las diferencias mensuales de DEUDA_IRR en t-2..t; 100 si sólo hay subas | sin variaciones en la ventana (serie constante) | + | modelo | 1,64 | SI | SI | SI |
 | `CEN_RSI_DEUDA_IRR_6M` | Deuda en situación 2 o peor: RSI de los últimos 6 meses | 100 - 100 / (1 + SUM(subas) / SUM(bajas)) de las diferencias mensuales de DEUDA_IRR en t-5..t; 100 si sólo hay subas | sin variaciones en la ventana (serie constante) | + | modelo | 1,70 | NO | SI | NO |
 | `CEN_RSI_DEUDA_IRR_12M` | Deuda en situación 2 o peor: RSI de los últimos 12 meses | 100 - 100 / (1 + SUM(subas) / SUM(bajas)) de las diferencias mensuales de DEUDA_IRR en t-11..t; 100 si sólo hay subas | sin variaciones en la ventana (serie constante) | + | modelo | 1,72 | NO | SI | NO |
