@@ -62,13 +62,15 @@ cendeu variables-v2 data/v2/base data/v2/variables --obs 202509 202510 202511 20
 # Modo desarrollo: sólo el 30% de los CUITs (hash del CUIT, el mismo criterio que poder y validar-v2), en otra carpeta
 cendeu variables-v2 data/v2/base data/v2/variables_m30 --pct-muestra 30 --obs 202509 202510 202511 202512 202601 202602 202603
 
-# Informe de poder (muestra del 10%) y valor incremental contra el scorecard v1
-cendeu poder data/v2/variables --vars-v1 data/vars_cendeu_202509.parquet
+# Informe de poder (muestra del 10%). Desarrollo fijo en 202509–202601: las fechas nuevas con target se suman a --oot
+# (sin --oot toma las dos últimas y corre el desarrollo). --vars-v1 agrega el incremental contra el scorecard v1
+# (las variables v1 ya no están; incremental.csv es el de 202509)
+cendeu poder data/v2/variables --oot 202602 202603 202604
 cendeu pagina-poder          # CSV de la página del informe (actualiza antes los sentidos esperados con el catálogo)
 
 # Poder dentro de cada segmento y selección recomendada (total, sit1 y sit2) en catalogo/seleccion.csv
-cendeu poder data/v2/variables --segmento sit1 --pct-muestra 10 --salida reportes/poder_v2_sit1
-cendeu poder data/v2/variables --segmento sit2 --pct-muestra 30 --salida reportes/poder_v2_sit2
+cendeu poder data/v2/variables --oot 202602 202603 202604 --segmento sit1 --pct-muestra 10 --salida reportes/poder_v2_sit1
+cendeu poder data/v2/variables --oot 202602 202603 202604 --segmento sit2 --pct-muestra 30 --salida reportes/poder_v2_sit2
 cendeu seleccion
 
 # Validación multivariada: ajuste por segmento, fuera de muestra y comparación con las variables v1
