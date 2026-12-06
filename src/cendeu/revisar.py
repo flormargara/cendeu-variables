@@ -9,7 +9,8 @@
 
 ``cendeu programar`` instala la tarea en launchd (``~/Library/LaunchAgents/com.cendeu.revisar.plist``).
 launchd no puede leer ``~/Downloads`` ni ``~/Documents``: los datos y la entrada van en otra carpeta
-(por defecto ``~/cendeu/datos`` y ``~/cendeu/entrada``).
+(por defecto ``~/cendeu/datos`` y ``~/projects/cendeu-crudos``). Los paquetes pueden estar sueltos en la entrada o en una
+subcarpeta por corte (``<entrada>/AAAAMM``, como en ``~/projects/cendeu-crudos``).
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ from . import actualizar as act
 
 ETIQUETA = "com.cendeu.revisar"
 DATOS = "~/cendeu/datos"
-ENTRADA = "~/cendeu/entrada"
+ENTRADA = "~/projects/cendeu-crudos"
 
 
 def notificar(titulo: str, texto: str) -> None:
@@ -96,7 +97,7 @@ def revisar(datos: str | Path = DATOS, entrada: str = ENTRADA, *, aviso=notifica
         ent = act.sincronizar_entrada(entrada, datos / "_actualizaciones" / str(corte) / "entrada", kw_actualizar.get("perfil", "fmargara"))
         det = act.detectar(ent, corte)
         if not det["encontrados"]:
-            reg.escribir(f"corte {corte}: todavía no hay paquetes en {ent}")
+            reg.escribir(f"corte {corte}: todavía no hay paquetes en {det['carpeta']}")
             return "esperando"
         if not det["completo"]:
             texto = f"Llegó una parte del corte {corte}. Faltan: {', '.join(det['faltan'])}"

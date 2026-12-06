@@ -97,11 +97,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--perfil", default="fmargara")
 
     p = sub.add_parser("revisar", help="revisión programada: si llegó el corte completo, corre actualizar y avisa")
-    p.add_argument("--datos", default="~/cendeu/datos"); p.add_argument("--entrada", default="~/cendeu/entrada")
+    p.add_argument("--datos", default="~/cendeu/datos"); p.add_argument("--entrada", default="~/projects/cendeu-crudos")
     p.add_argument("--simular-s3", action="store_true"); p.add_argument("--perfil", default="fmargara")
 
     p = sub.add_parser("programar", help="instala en launchd la revisión diaria (cendeu revisar)")
-    p.add_argument("--datos", default="~/cendeu/datos"); p.add_argument("--entrada", default="~/cendeu/entrada")
+    p.add_argument("--datos", default="~/cendeu/datos"); p.add_argument("--entrada", default="~/projects/cendeu-crudos")
     p.add_argument("--hora", type=int, default=9); p.add_argument("--minuto", type=int, default=0)
     p.add_argument("--quitar", action="store_true", help="desinstala la tarea")
     p.add_argument("--ahora", action="store_true", help="dispara la tarea instalada sin esperar a la hora")

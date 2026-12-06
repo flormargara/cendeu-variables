@@ -241,3 +241,65 @@ def test_puntuar_sin_venv_o_sin_versiones_no_frena(score):
     (score.repo / "mllc-artifacts/deploy/versiones.json").write_text("{")
     est, resumen, llamadas = score({})
     assert llamadas == [] and not est.hecho("puntuar") and est.hecho("resumen") and "Falla: no se pudo leer" in resumen
+
+
+def test_detectar_en_subcarpeta_del_corte(tmp_path):
+    e = tmp_path / "crudos"
+    sub = e / str(CORTE)
+    sub.mkdir(parents=True)
+    for n in act.paquetes(CORTE).values():
+        if n not in ("PADRON", "CHEQUES"):
+            (sub / f"{n}.7Z").touch()
+    (sub / f"{act.periodo_mas(CORTE, 1)}30PADRON.7Z").touch()
+    (sub / f"{CORTE}31CHEQUES.7z").touch()
+    d = act.detectar(e, CORTE)
+    assert d["completo"] and d["carpeta"] == str(sub)
+    assert act.carpeta_del_corte(e, act.periodo_mas(CORTE, 1)) == e   # sin subcarpeta: la entrada misma
+
+
+def _particion(dir24, periodo, filas, nombre="data_0.parquet"):
+    import duckdb
+    d = dir24 / f"periodo={periodo}"
+    d.mkdir(parents=True, exist_ok=True)
+    valores = ", ".join(f"({e}::INTEGER, 11::UTINYINT, {c}::BIGINT, {s}::UTINYINT, 10.0::DECIMAL(14,1), '', {periodo}::BIGINT)"
+                        for e, c, s in filas)
+    duckdb.sql(f"""COPY (SELECT * FROM (VALUES {valores}) t(entidad, tipo_id, cuit, situacion, monto, flag, periodo))
+                   TO '{d / nombre}' (FORMAT parquet)""")
+
+
+def test_conservar_bajas(tmp_path):
+    """Una entidad que no viene en el 24DSF nuevo conserva sus filas del anterior en los meses solapados; una que viene
+    con menos meses (rectificación) no se toca; las que salen de la ventana no se copian."""
+    import duckdb
+    ant, nue = tmp_path / "anterior", tmp_path / "nuevo"
+    _particion(ant, 202607, [(7, 1, 1), (55009, 2, 5), (55600, 3, 1)])   # 202607 sale de la ventana
+    _particion(ant, 202608, [(7, 1, 1), (55009, 2, 5), (55009, 3, 4), (55600, 3, 1)])
+    _particion(ant, 202609, [(7, 1, 1), (55600, 3, 1)])
+    _particion(nue, 202608, [(7, 1, 1)])
+    _particion(nue, 202609, [(7, 1, 1), (55600, 3, 1)])                  # 55600 viene sólo en 202609: rectificación
+    _particion(nue, 202610, [(7, 1, 1)])
+    r = act.conservar_bajas(nue, ant, memoria="1GB")
+    assert r == {"entidades": [55009], "filas": 2, "por_periodo": {202608: 2}}
+    assert not (nue / "periodo=202609" / act.CONSERVADAS).exists()
+    filas = duckdb.sql(f"SELECT entidad, cuit, situacion, periodo FROM read_parquet('{nue}/*/*.parquet', hive_partitioning = true) "
+                       "WHERE entidad = 55009 ORDER BY cuit").fetchall()
+    assert filas == [(55009, 2, 5, 202608), (55009, 3, 4, 202608)]
+    # al corte siguiente las conservadas se vuelven a conservar (y no se duplican si se corre dos veces)
+    sig = tmp_path / "siguiente"
+    _particion(sig, 202608, [(7, 1, 1)])
+    _particion(sig, 202611, [(7, 1, 1)])
+    act.conservar_bajas(sig, nue, memoria="1GB")
+    r = act.conservar_bajas(sig, nue, memoria="1GB")
+    assert r["filas"] == 2 and r["entidades"] == [55009]
+
+
+def test_conservar_bajas_sin_anterior(tmp_path):
+    _particion(tmp_path / "nuevo", 202610, [(7, 1, 1)])
+    assert act.conservar_bajas(tmp_path / "nuevo", tmp_path / "no_existe", memoria="1GB")["filas"] == 0
+
+
+def test_resumen_con_conservadas(tmp_path):
+    est = act.Estado(tmp_path)
+    est.guardar("promover", conservadas={"entidades": [55009, 55449], "filas": 1234, "por_periodo": {202608: 1234}})
+    texto = act.escribir_resumen(CORTE, est, tmp_path / "rep").read_text()
+    assert "55009, 55449" in texto and "1,234 filas en 1 meses" in texto

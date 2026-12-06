@@ -95,17 +95,17 @@ Cada base guarda en `_meta.json` el hash del IPC y de las referencias que usó, 
 
 ### 4. Actualización mensual (`cendeu actualizar`)
 
-Con cada corte nuevo, lo único manual es bajar de ARCA los siete paquetes del punto 1, los seis de deudores y la foto de cheques (comprimidos o descomprimidos), a una carpeta de entrada. El resto lo hace un comando:
+Con cada corte nuevo, lo único manual es bajar de ARCA los siete paquetes del punto 1, los seis de deudores y la foto de cheques (comprimidos o descomprimidos), a una carpeta de entrada: sueltos o en una subcarpeta por corte (`~/projects/cendeu-crudos/AAAAMM`, que es donde se guardan; si existe la subcarpeta del corte se busca ahí). Los paquetes nunca se mueven ni se borran de la entrada. El resto lo hace un comando:
 
 ```bash
 # ¿Llegó el corte? (sale con 1 si falta algún paquete; el corte por defecto es el mes siguiente al último cargado)
-cendeu actualizar --datos ~/cendeu/datos --entrada ~/cendeu/entrada --detectar
+cendeu actualizar --datos ~/cendeu/datos --entrada ~/projects/cendeu-crudos --detectar
 
 # Hasta los controles, para revisar antes de tocar nada
-cendeu actualizar --datos ~/cendeu/datos --entrada ~/cendeu/entrada --hasta controles
+cendeu actualizar --datos ~/cendeu/datos --entrada ~/projects/cendeu-crudos --hasta controles
 
 # Todo: promueve, arma base y variables, mide PSI, sube a S3 y escribe reportes/actualizaciones/AAAAMM.md
-cendeu actualizar --datos ~/cendeu/datos --entrada ~/cendeu/entrada
+cendeu actualizar --datos ~/cendeu/datos --entrada ~/projects/cendeu-crudos
 ```
 
 | Paso | Qué hace |
@@ -113,7 +113,7 @@ cendeu actualizar --datos ~/cendeu/datos --entrada ~/cendeu/entrada
 | `convertir` | 24DSF a Parquet y control contra `24DSF_control.txt`; paquete mensual, padrón y cheques a Parquet (descomprime con `7z` si hace falta) |
 | `ipc` | Actualiza `referencias/ipc.csv` desde la API del INDEC; los meses sin publicar quedan imputados |
 | `controles` | Totales del BCRA, 24 meses completos, rectificaciones en los meses solapados, mes nuevo contra el anterior, entidades sin tipo, IPC, foto de cheques. Con un error frena antes de tocar los datos |
-| `promover` | Reemplaza los meses del corte anterior (los viejos quedan en `_actualizaciones/AAAAMM/reemplazados`) |
+| `promover` | Reemplaza los meses del corte anterior (los viejos quedan en `_actualizaciones/AAAAMM/reemplazados`). Cuando una entidad deja de informar, el BCRA la saca del 24DSF con toda su historia: sus filas de los meses solapados se copian del corte anterior a `periodo=P/conservadas.parquet`, así cada mes queda como se publicó en su momento. Las entidades y filas conservadas quedan en el estado y en el resumen |
 | `base` | Base v2 nueva con el mismo mes base de IPC; el mensual reemplaza al 24DSF sólo en el mes de corte |
 | `variables` | Fechas nuevas: el corte (foto actual, sin target) y corte − 6 (primera con desempeño completo; se rehace aunque exista, porque se armó como foto y recién ahora lleva target). `--recalcular` rehace también las anteriores con la historia rectificada |
 | `monitoreo` | PSI de cada variable de las fechas nuevas contra la última fecha que ya existía |
@@ -134,7 +134,7 @@ export CENDEU_SCORE_REPO=~/projects/cendeu-score
 - Cada versión tarda ~40 minutos y pide hasta ~11 GB de memoria.
 - La revisión programada no ve las variables de la terminal: `cendeu programar` copia `CENDEU_SCORE_REPO` a la tarea al instalarla. Si se define o cambia después, hay que volver a correr `cendeu programar`.
 
-**Revisión programada.** `cendeu programar` instala una tarea de launchd que todos los días a las 9:00 (o al despertar la Mac, si estaba dormida) corre `cendeu revisar`. Si los siete paquetes del corte están en `~/cendeu/entrada`, `cendeu revisar` corre la actualización completa, **incluida la subida a S3**, y avisa con una notificación de macOS al empezar y al terminar. Si llegó sólo una parte o un control frena, avisa una vez. El log queda en `~/cendeu/datos/_actualizaciones/revisar.log`.
+**Revisión programada.** `cendeu programar` instala una tarea de launchd que todos los días a las 9:00 (o al despertar la Mac, si estaba dormida) corre `cendeu revisar`. Si los siete paquetes del corte están en `~/projects/cendeu-crudos/AAAAMM`, `cendeu revisar` corre la actualización completa, **incluida la subida a S3**, y avisa con una notificación de macOS al empezar y al terminar. Si llegó sólo una parte o un control frena, avisa una vez. El log queda en `~/cendeu/datos/_actualizaciones/revisar.log`.
 
 ```bash
 cendeu programar                 # instala (--hora 7 --minuto 30 para otro horario)
@@ -143,7 +143,7 @@ cendeu programar --ahora         # la dispara sin esperar a la hora
 cendeu programar --quitar        # la desinstala
 ```
 
-launchd no puede leer `~/Downloads` ni `~/Documents` (macOS lo bloquea): por eso los datos están en `~/cendeu/datos` y los paquetes de ARCA se dejan en `~/cendeu/entrada`. La tarea corre el código del repo tal como esté en el disco (la rama que tenga checkout) y, al terminar, deja sin commitear el resumen en `reportes/actualizaciones/` y, si cambió, `referencias/ipc.csv`.
+launchd no puede leer `~/Downloads` ni `~/Documents` (macOS lo bloquea): por eso los datos están en `~/cendeu/datos` y los paquetes de ARCA se guardan en `~/projects/cendeu-crudos/AAAAMM` (fuera de las carpetas protegidas). La tarea corre el código del repo tal como esté en el disco (la rama que tenga checkout) y, al terminar, deja sin commitear el resumen en `reportes/actualizaciones/` y, si cambió, `referencias/ipc.csv`.
 
 Todo lo nuevo se arma en `<datos>/_actualizaciones/AAAAMM/` y se mueve a su lugar después de los controles. El estado de cada paso queda en `estado.json`: si una corrida se corta, la siguiente retoma desde el primer paso pendiente; `--rehacer PASO` vuelve a correr desde ese paso. Si un control da error (por ejemplo, una entidad nueva sin tipo), se corrige la referencia y se corre `--rehacer controles`.
 

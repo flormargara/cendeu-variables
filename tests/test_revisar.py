@@ -123,3 +123,20 @@ def test_plist_copia_la_ruta_de_cendeu_score(tmp_path, monkeypatch):
     assert "CENDEU_SCORE_REPO" not in rev.plist(*args)["EnvironmentVariables"]
     monkeypatch.setenv("CENDEU_SCORE_REPO", str(tmp_path))
     assert rev.plist(*args)["EnvironmentVariables"]["CENDEU_SCORE_REPO"] == str(tmp_path.resolve())
+
+
+def test_paquetes_en_subcarpeta_del_corte(entorno):
+    """Entrada organizada por corte (como cendeu-crudos/AAAAMM): busca en la subcarpeta del corte a revisar."""
+    datos, entrada, avisos, aviso = entorno
+    (entrada / "202609").mkdir()            # corte anterior: no se mira
+    _paquetes(entrada / "202609")
+    assert rev.revisar(datos, str(entrada), aviso=aviso) == "esperando"
+    assert str(entrada / "202610") not in (datos / "_actualizaciones" / "revisar.log").read_text()
+    (entrada / "202610").mkdir()
+    _paquetes(entrada / "202610")
+    usada = []
+    def correr(corte, ent, datos, **kw):
+        usada.append(act.detectar(ent, corte)["carpeta"])
+        return {"pasos": {"monitoreo": {"psi_max": 0.01, "alertas": []}}}
+    assert rev.revisar(datos, str(entrada), aviso=aviso, correr=correr) == "actualizado"
+    assert usada == [str(entrada / "202610")]
