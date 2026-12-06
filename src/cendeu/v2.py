@@ -286,24 +286,28 @@ def construir_base(dir_24dsf: str | Path, dst: str | Path, ipc_csv: str | Path, 
               FROM cuits c LEFT JOIN ({sel_padron}) p USING (cuit) LEFT JOIN ({sel_1dsf}) u USING (cuit)
             ) TO '{_q(dst / "persona")}' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (bucket), OVERWRITE_OR_IGNORE true)
         """)
-        # Resumen del mensual por CUIT (campos que el 24DSF no trae)
+        # Resumen del mensual por CUIT (campos que el 24DSF no trae), bucket por bucket como los deudores: agregar un
+        # mes completo (~42 M filas) de una vez no entra en 10 GB con dos meses de mensual
         for p in periodos_men:
-            con.execute(f"""
+            for k in range(n_buckets):
+                destino = dst / "mensual" / f"periodo={p}" / f"bucket={k}"
+                destino.mkdir(parents=True, exist_ok=True)
+                con.execute(f"""
                 COPY (
-                  SELECT coalesce(rp.cuit_reemplazo, m.cuit) AS cuit, {p} AS periodo,
+                  SELECT coalesce(rp.cuit_reemplazo, m.cuit) AS cuit,
                          max(nullif(dias_atraso, 0)) AS MAX_DIAS_ATRASO,
                          count(DISTINCT entidad) FILTER (refinanciacion = 1) AS ENT_REFINANCIACION,
                          count(DISTINCT entidad) FILTER (recategorizacion_oblig = 1) AS ENT_RECATEG_OBLIG,
                          count(DISTINCT entidad) FILTER (situacion_juridica = 1) AS ENT_SIT_JURIDICA,
                          count(DISTINCT entidad) FILTER (irrecuperable_disp_tecnica = 1) AS ENT_IRRECUP_DISP_TECNICA,
                          (sum(garantias_otorgadas) > 0)::INT AS GARANTE,
-                         sum(coalesce(gtia_pref_a, 0) + coalesce(gtia_pref_b, 0)) / nullif(sum(prestamos), 0) AS PCT_GTIA_PREF,
-                         coalesce(rp.cuit_reemplazo, m.cuit) % {n_buckets} AS bucket
+                         sum(coalesce(gtia_pref_a, 0) + coalesce(gtia_pref_b, 0)) / nullif(sum(prestamos), 0) AS PCT_GTIA_PREF
                   FROM men m LEFT JOIN reemp rp ON rp.cuit = m.cuit
                   WHERE m.periodo = {p} AND m.tipo_id = 11 AND m.situacion > 0
+                    AND coalesce(rp.cuit_reemplazo, m.cuit) % {n_buckets} = {k}
                   GROUP BY ALL
-                ) TO '{_q(dst / "mensual")}' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (periodo, bucket), OVERWRITE_OR_IGNORE true)
-            """)
+                ) TO '{_q(destino / "data.parquet")}' (FORMAT parquet, COMPRESSION zstd)
+                """)
         # Cheques rechazados: resumen por CUIT al fin de cada mes que tenga foto
         for p, f in asignadas.items():
             con.execute(f"""COPY ({_cheques_sql(Path(cheques) / f"corte={f}" / "data.parquet", p, ipc_base, n_buckets)})

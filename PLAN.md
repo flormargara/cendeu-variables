@@ -10,7 +10,7 @@ Rediseño de las variables de comportamiento sobre la Central de Deudores (BCRA,
 | Ventanas | 3, 6 y 12 meses. |
 | Target | Situación ≥3 en los **6 meses** siguientes (permite varias fechas de observación, validación *out-of-time* y PSI). Target a 12 meses queda para iteraciones futuras. |
 | IPC | INDEC vía datos.gob.ar, versionado en [`referencias/ipc.csv`](referencias/ipc.csv) y copiado por corte a S3; cada base registra su hash y meses imputados en `_meta.json`. |
-| Datos locales | `~/cendeu/datos` (fuentes convertidas, `v2/base`, `v2/variables`) y `~/cendeu/entrada` para los paquetes de ARCA; fuera de `~/Downloads` porque launchd no puede leerlo. |
+| Datos locales | `~/cendeu/datos` (fuentes convertidas, `v2/base`, `v2/variables`) y `~/projects/cendeu-crudos/AAAAMM` para los paquetes de ARCA (una subcarpeta por corte); fuera de `~/Downloads` porque launchd no puede leerlo. |
 | Almacenamiento | `s3://data-cendeu-raw` (perfil `fmargara`, política [`infra/cendeu-s3-policy.json`](infra/cendeu-s3-policy.json)), una carpeta por período. |
 | v1 | Variables y scores v1 se subieron sólo como línea de base y se borraron de S3 el 2026-11-15, al quedar la v2 completa (*fresh start*, registro en `_control/borrados.csv`). |
 | Repo | Se mantiene el repo actual; el rediseño se hace sobre él. |
@@ -81,7 +81,7 @@ Cada 24DSF nuevo trae 24 meses: se agrega el período nuevo y se **reemplazan** 
 ## Pendientes
 
 - Cuando exista el proyecto de modelos: pasar allí `scorecard.py`, `scoring.py` y el scorecard v1.
-- Corte 202610: bajar los seis paquetes de ARCA a `~/cendeu/entrada` cuando estén (el de 202609 se procesó el 2026-11-05, así que se espera a principios de diciembre) y copiar ahí `20261031CHEQUES.7z` (está en `~/projects/cendeu-crudos/`); la revisión diaria hace el resto.
+- Corte 202610: los siete paquetes llegaron a `~/projects/cendeu-crudos/202610` el 2026-12-05; la revisión diaria ahora mira esa carpeta (subcarpeta por corte).
 - Cheques: bajar la foto todos los meses (idealmente el último día del mes). Con target desde el corte 202704 (fecha 202610), medir su poder con `cendeu poder` y decidir qué variables pasan a `uso: modelo`.
 - Actualización mensual, etapa 3 (opcional): correrla en AWS con el rol `data-cendeu`, disparada al llegar los paquetes a `s3://data-cendeu-raw/entrada/AAAAMM/`.
 

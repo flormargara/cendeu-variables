@@ -7,7 +7,8 @@ La descarga queda manual (ARCA pide clave fiscal y aceptar la DJ de la Ley 25.32
     convertir   24DSF → Parquet + control contra 24DSF_control.txt; paquete mensual, padrón y cheques → Parquet
     ipc         IPC INDEC hasta el corte (imputa los meses sin publicar y lo avisa)
     controles   compara el corte nuevo con el anterior; con un error frena antes de tocar nada
-    promover    reemplaza en la carpeta de datos los meses del corte anterior (los viejos quedan en _actualizaciones)
+    promover    reemplaza en la carpeta de datos los meses del corte anterior (los viejos quedan en _actualizaciones);
+                conserva la historia de las entidades que ya no vienen en el 24DSF nuevo (conservadas.parquet)
     base        base v2 nueva (en el mes de corte el mensual completa al 24DSF)
     variables   fechas nuevas: el corte (foto actual, sin target) y corte-6 (primera con desempeño completo)
     monitoreo   PSI de cada variable de las fechas nuevas contra la última fecha que ya existía
@@ -117,9 +118,18 @@ def _buscar_cheques(entrada: Path, corte: int) -> tuple[Path | None, int | None]
     return (cands[fecha], fecha) if fecha else (None, None)
 
 
-def detectar(entrada: str | Path, corte: int) -> dict:
-    """``{"completo": bool, "faltan": [...], "encontrados": {clave: ruta}, "padron": AAAAMMDD, "cheques": AAAAMMDD}``."""
+def carpeta_del_corte(entrada: str | Path, corte: int) -> Path:
+    """La subcarpeta ``<entrada>/AAAAMM`` si existe (paquetes guardados por corte, como en ``cendeu-crudos``);
+    si no, la entrada misma (paquetes sueltos)."""
     entrada = Path(entrada)
+    sub = entrada / str(corte)
+    return sub if sub.is_dir() else entrada
+
+
+def detectar(entrada: str | Path, corte: int) -> dict:
+    """``{"completo": bool, "faltan": [...], "encontrados": {clave: ruta}, "padron": AAAAMMDD, "cheques": AAAAMMDD,
+    "carpeta": ruta}``. Busca en ``<entrada>/AAAAMM`` si esa subcarpeta existe y si no en la entrada."""
+    entrada = carpeta_del_corte(entrada, corte)
     encontrados, faltan = {}, []
     for clave, nombre in paquetes(corte).items():
         if clave == "padron":
@@ -135,7 +145,8 @@ def detectar(entrada: str | Path, corte: int) -> dict:
         else:
             encontrados[clave] = str(p)
     return {"corte": corte, "completo": not faltan, "faltan": faltan, "encontrados": encontrados,
-            "padron": _buscar_padron(entrada, corte)[1], "cheques": _buscar_cheques(entrada, corte)[1]}
+            "padron": _buscar_padron(entrada, corte)[1], "cheques": _buscar_cheques(entrada, corte)[1],
+            "carpeta": str(entrada)}
 
 
 def proximo_corte(datos: str | Path) -> int:
@@ -201,6 +212,50 @@ class Estado:
         for p in PASOS[PASOS.index(paso):]:
             self.datos["pasos"].pop(p, None)
         self.ruta.write_text(json.dumps(self.datos, indent=2, ensure_ascii=False, default=str))
+
+
+# --------------------------------------------------------------------------- bajas de entidades
+CONSERVADAS = "conservadas.parquet"
+
+
+def conservar_bajas(nuevo_24dsf: Path, anterior_24dsf: Path, memoria: str = "10GB") -> dict:
+    """Conserva la historia de las entidades que dejaron de venir en el 24DSF.
+
+    Cuando una entidad deja de informar, el BCRA la saca del 24DSF siguiente con toda su historia. Para no perder
+    esos atrasos (en las variables y en el target), sus filas de los meses solapados se copian del corte anterior a
+    ``periodo=P/conservadas.parquet`` del corte nuevo: cada mes queda como lo publicó el BCRA en su momento. Sólo
+    cuenta una entidad ausente de los 24 meses del corte nuevo; si viene en algún mes, lo que traiga es una
+    rectificación y no se toca. Las conservadas en cortes anteriores se vuelven a conservar hasta que salen de la
+    ventana de 24 meses. Devuelve ``{"entidades": [...], "filas": n, "por_periodo": {P: filas}}``."""
+    vacio = {"entidades": [], "filas": 0, "por_periodo": {}}
+    for f in nuevo_24dsf.glob(f"*/{CONSERVADAS}"):   # de una corrida anterior: no cuentan como venidas en el 24DSF
+        f.unlink()
+    if not anterior_24dsf.exists() or not any(anterior_24dsf.glob("*/*.parquet")):
+        return vacio
+    con = duckdb.connect()
+    con.execute(f"SET memory_limit = '{memoria}'; SET preserve_insertion_order = false;")
+    nuevos = sorted(int(d.name.split("=")[1]) for d in nuevo_24dsf.glob("periodo=*"))
+    con.execute(f"""CREATE TABLE bajas AS
+        SELECT DISTINCT entidad FROM read_parquet('{_q(anterior_24dsf)}/*/*.parquet', hive_partitioning = true)
+        WHERE periodo IN ({", ".join(map(str, nuevos))})
+        EXCEPT SELECT DISTINCT entidad FROM read_parquet('{_q(nuevo_24dsf)}/*/*.parquet', hive_partitioning = true)""")
+    entidades = sorted(r[0] for r in con.execute("SELECT entidad FROM bajas").fetchall())
+    if not entidades:
+        con.close()
+        return vacio
+    por_periodo = {}
+    for p in nuevos:
+        origen = anterior_24dsf / f"periodo={p}"
+        if not origen.exists():
+            continue
+        destino = nuevo_24dsf / f"periodo={p}" / CONSERVADAS
+        sel = f"""SELECT * FROM read_parquet('{_q(origen)}/*.parquet') WHERE entidad IN (SELECT entidad FROM bajas)"""
+        n = con.execute(f"SELECT count(*) FROM ({sel})").fetchone()[0]
+        if n:
+            con.execute(f"COPY ({sel}) TO '{_q(destino)}' (FORMAT parquet, COMPRESSION zstd)")
+            por_periodo[p] = n
+    con.close()
+    return {"entidades": entidades, "filas": sum(por_periodo.values()), "por_periodo": por_periodo}
 
 
 # --------------------------------------------------------------------------- controles
@@ -463,7 +518,7 @@ def actualizar(corte: int, entrada: str, datos: str | Path, *, referencias: str 
     ent = sincronizar_entrada(entrada, trabajo / "entrada", perfil)
     det = detectar(ent, corte)
     if not det["completo"]:
-        raise SystemExit(f"Corte {corte} incompleto en {ent}: faltan {', '.join(det['faltan'])}")
+        raise SystemExit(f"Corte {corte} incompleto en {det['carpeta']}: faltan {', '.join(det['faltan'])}")
     padron_corte, cheques_corte = det["padron"], det["cheques"]
     stg = trabajo / "nuevo"
     ultimo = PASOS[-1] if hasta is None else hasta
@@ -534,6 +589,14 @@ def actualizar(corte: int, entrada: str, datos: str | Path, *, referencias: str 
 
         elif paso == "promover" and correr(paso):
             viejos = trabajo / "reemplazados"
+            # antes de mover nada (si promover se cortó a mitad, el corte anterior ya no está entero en datos)
+            if not viejos.exists():
+                est.datos["conservadas"] = conservar_bajas(stg / "deudores_24m", datos / "deudores_24m", memoria)
+                est.ruta.write_text(json.dumps(est.datos, indent=2, ensure_ascii=False, default=str))
+            cons = est.datos.get("conservadas", {"entidades": [], "filas": 0})
+            if cons["entidades"]:
+                print(f"  conserva {cons['filas']:,} filas de {len(cons['entidades'])} entidades que ya no vienen en el "
+                      f"24DSF: {cons['entidades']}", flush=True)
             movidos = []
             for origen in sorted((stg).rglob("*.parquet")):
                 rel = origen.relative_to(stg)
@@ -547,7 +610,8 @@ def actualizar(corte: int, entrada: str, datos: str | Path, *, referencias: str 
                 carpeta_dst.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(origen), str(destino))
                 movidos.append(str(rel))
-            est.guardar(paso, archivos=len(movidos), reemplazados=str(viejos), segundos=round(time.time() - t0))
+            est.guardar(paso, archivos=len(movidos), reemplazados=str(viejos), conservadas=cons,
+                        segundos=round(time.time() - t0))
 
         elif paso == "base" and correr(paso):
             base_actual = datos / "v2" / "base"
@@ -701,6 +765,11 @@ def escribir_resumen(corte: int, est: Estado, dst_dir: Path) -> Path:
            f"Generado por `cendeu actualizar` el {_ahora()[:10]}. Duración total: {dur // 60} min.", "",
            "## Controles", "", "| Control | Resultado | Detalle |", "|---|---|---|"]
     out += [f"| {f['control']} | {f['nivel']} | {f['detalle']} |" for f in c.get("filas", [])]
+    cons = i("promover").get("conservadas", {})
+    if cons.get("entidades"):
+        out += ["", f"Entidades que dejaron de venir en el 24DSF: {len(cons['entidades'])} "
+                f"({', '.join(map(str, cons['entidades']))}). Se conservó su historia del corte anterior: "
+                f"{cons['filas']:,} filas en {len(cons['por_periodo'])} meses (`conservadas.parquet`)."]
     out += ["", f"IPC: {i('ipc').get('nota', '-')}.", "", "## Variables", "",
             f"- Fechas calculadas: {', '.join(map(str, v.get('obs', []))) or '-'} (nuevas: {', '.join(map(str, v.get('nuevas', []))) or '-'}).",
             f"- {corte} es la foto actual, sin target; {periodo_mas(corte, -DESEMPENO)} es la primera fecha con el desempeño a "
